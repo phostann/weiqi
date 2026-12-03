@@ -1,0 +1,19 @@
+node_modules/
+dist/
+
+# Generated frontend bundles
+src/bundle.js
+src/bundle.css
+
+# Tauri / Rust build output
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Logs and local environment files
+*.log
+.env
+.env.local
+
+# OS files
+.DS_Store
+Thumbs.db

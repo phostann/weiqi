@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Weiqi",
+  "version": "0.3.0",
+  "identifier": "com.weiqi.reminder",
+  "build": {
+    "beforeDevCommand": "npm run bundle",
+    "beforeBuildCommand": "npm run bundle",
+    "devUrl": null,
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "微憩 · 健康休息提醒",
+        "width": 500,
+        "height": 760,
+        "center": true,
+        "resizable": false,
+        "visible": true
+      },
+      {
+        "label": "reminder",
+        "title": "微憩提醒",
+        "width": 460,
+        "height": 380,
+        "center": true,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "resizable": false,
+        "skipTaskbar": true,
+        "shadow": false,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  }
+}
