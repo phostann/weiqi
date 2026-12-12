@@ -72,6 +72,8 @@ struct Settings {
     sound_enabled: bool,
     #[serde(default = "default_true")]
     reset_on_wake: bool,
+    #[serde(default = "default_true")]
+    show_on_startup: bool,
 }
 
 impl Default for Settings {
@@ -88,6 +90,7 @@ impl Default for Settings {
             water_daily_goal: default_water_goal(),
             sound_enabled: true,
             reset_on_wake: true,
+            show_on_startup: true,
         }
     }
 }
@@ -106,6 +109,7 @@ impl Settings {
             water_daily_goal: self.water_daily_goal.clamp(1, 20),
             sound_enabled: self.sound_enabled,
             reset_on_wake: self.reset_on_wake,
+            show_on_startup: self.show_on_startup,
         }
     }
 
@@ -147,6 +151,24 @@ struct TickPayload {
     stats: DailyStats,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RestTick {
+    kind: ReminderKind,
+    active: bool,
+    remaining: u64,
+    total: u64,
+    token: u64,
+}
+
+#[derive(Clone, Debug)]
+struct RestState {
+    kind: ReminderKind,
+    remaining: u64,
+    total: u64,
+    token: u64,
+}
+
 struct TimerRuntime {
     global_enabled: bool,
     screen_paused: bool,
@@ -155,6 +177,7 @@ struct TimerRuntime {
     water_remaining: u64,
     active_reminder: Option<ReminderKind>,
     pending_queue: VecDeque<ReminderKind>,
+    rest: Option<RestState>,
     stats: DailyStats,
 }
 
@@ -168,6 +191,7 @@ impl TimerRuntime {
             water_remaining: settings.interval_seconds_for(ReminderKind::Water),
             active_reminder: None,
             pending_queue: VecDeque::new(),
+            rest: None,
             stats: DailyStats::default(),
         }
     }
@@ -319,7 +343,7 @@ fn spawn_timer(app: AppHandle, state: AppState) {
         let settings = state.settings.lock().unwrap().clone();
         let mut to_show: Option<(ReminderKind, DailyStats, usize)> = None;
 
-        let tick = {
+        let (tick, rest_tick, wake_display) = {
             let mut runtime = state.runtime.lock().unwrap();
 
             if runtime.global_enabled && !runtime.screen_paused {
@@ -381,10 +405,54 @@ fn spawn_timer(app: AppHandle, state: AppState) {
                 }
             }
 
-            runtime.snapshot(&settings)
+            // Rest countdown keeps running even while the screen is off/“paused”,
+            // because the monitor was turned off by the app itself.
+            let mut rest_tick: Option<RestTick> = None;
+            let mut wake_display = false;
+
+            if let Some(rest) = runtime.rest.as_mut() {
+                rest.remaining = rest.remaining.saturating_sub(1);
+            }
+
+            let rest_snapshot = runtime
+                .rest
+                .as_ref()
+                .map(|rest| (rest.kind, rest.remaining, rest.total, rest.token));
+
+            if let Some((kind, remaining, total, token)) = rest_snapshot {
+                if remaining == 0 {
+                    runtime.rest = None;
+                    rest_tick = Some(RestTick {
+                        kind,
+                        active: false,
+                        remaining: 0,
+                        total,
+                        token,
+                    });
+                    wake_display = kind == ReminderKind::Eye;
+                } else {
+                    rest_tick = Some(RestTick {
+                        kind,
+                        active: true,
+                        remaining,
+                        total,
+                        token,
+                    });
+                }
+            }
+
+            (runtime.snapshot(&settings), rest_tick, wake_display)
         };
 
         emit_tick(&app, &tick);
+
+        if let Some(rest_tick) = rest_tick {
+            let _ = app.emit("rest-tick", &rest_tick);
+        }
+
+        if wake_display {
+            std::thread::spawn(monitor::turn_on_display);
+        }
 
         if let Some((kind, stats, queued_count)) = to_show {
             show_reminder_window(&app, kind, &settings, &stats, queued_count);
@@ -538,8 +606,51 @@ fn notify_sleep(app: AppHandle, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn turn_off_display() {
-    monitor::turn_off_display();
+fn start_rest(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: ReminderKind,
+    seconds: u64,
+    token: u64,
+) {
+    if kind == ReminderKind::Water {
+        return;
+    }
+
+    let seconds = seconds.clamp(5, 3600);
+    let tick = {
+        let mut runtime = state.runtime.lock().unwrap();
+        runtime.rest = Some(RestState {
+            kind,
+            remaining: seconds,
+            total: seconds,
+            token,
+        });
+        RestTick {
+            kind,
+            active: true,
+            remaining: seconds,
+            total: seconds,
+            token,
+        }
+    };
+
+    let _ = app.emit("rest-tick", &tick);
+    std::thread::spawn(monitor::turn_off_display);
+}
+
+#[tauri::command]
+fn stop_rest(state: State<'_, AppState>) {
+    let stopped = {
+        let mut runtime = state.runtime.lock().unwrap();
+        runtime.rest.take()
+    };
+
+    if let Some(rest) = stopped {
+        if rest.kind == ReminderKind::Eye {
+            std::thread::spawn(monitor::turn_on_display);
+        }
+    }
 }
 
 #[tauri::command]
@@ -673,7 +784,8 @@ fn main() {
             notify_wake,
             notify_sleep,
             test_reminder,
-            turn_off_display,
+            start_rest,
+            stop_rest,
             add_water_cup,
             acknowledge_reminder,
             snooze_reminder,
@@ -682,6 +794,14 @@ fn main() {
         .setup(|app| {
             let state = AppState::load(app.handle());
             app.manage(state.clone());
+
+            let show_on_startup = state.settings.lock().unwrap().show_on_startup;
+            if show_on_startup {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
 
             let initial_tick = state.snapshot();
             emit_tick(app.handle(), &initial_tick);

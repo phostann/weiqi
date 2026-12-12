@@ -24,6 +24,14 @@ pub fn turn_off_display() {
     unsafe { win::turn_off_display() }
 }
 
+#[cfg(not(target_os = "windows"))]
+pub fn turn_on_display() {}
+
+#[cfg(target_os = "windows")]
+pub fn turn_on_display() {
+    unsafe { win::turn_on_display() }
+}
+
 fn emit(event: &str) {
     if let Some(handle) = APP_HANDLE.get() {
         let _ = handle.emit(event, ());
@@ -94,11 +102,20 @@ mod win {
     }
 
     pub(super) unsafe fn turn_off_display() {
-        SendMessageW(
+        let _ = SendMessageW(
             HWND_BROADCAST,
             WM_SYSCOMMAND,
             Some(WPARAM(SC_MONITORPOWER as usize)),
             Some(LPARAM(2)),
+        );
+    }
+
+    pub(super) unsafe fn turn_on_display() {
+        let _ = SendMessageW(
+            HWND_BROADCAST,
+            WM_SYSCOMMAND,
+            Some(WPARAM(SC_MONITORPOWER as usize)),
+            Some(LPARAM(-1)),
         );
     }
 

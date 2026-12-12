@@ -1,6 +1,6 @@
 [package]
 name = "weiqi"
-version = "0.3.1"
+version = "0.3.4"
 description = "A calm desktop wellness companion for eye rest, walking, and hydration reminders"
 authors = ["you"]
 edition = "2021"

@@ -40,6 +40,7 @@ const DEFAULT_SETTINGS = {
   waterDailyGoal: 8,
   soundEnabled: true,
   resetOnWake: true,
+  showOnStartup: true,
 };
 
 const DEFAULT_TICK = {
@@ -349,6 +350,7 @@ function SettingsApp() {
       waterDailyGoal: Math.max(1, Math.min(20, Number(settings.waterDailyGoal) || 8)),
       soundEnabled: settings.soundEnabled,
       resetOnWake: settings.resetOnWake,
+      showOnStartup: settings.showOnStartup,
     };
     setSettings(payload);
 
@@ -863,6 +865,23 @@ function SettingsApp() {
                     onChange={handleAutostart}
                   />
                 </div>
+
+                <div className="divider" />
+
+                <div className="pref-row">
+                  <div className="pref-info">
+                    <div className="pref-label">启动时打开主界面</div>
+                    <div className="pref-sub">关闭后启动只在托盘静默运行，下次启动生效</div>
+                  </div>
+                  <Toggle
+                    checked={settings.showOnStartup}
+                    tone="neutral"
+                    ariaLabel="启动时打开主界面"
+                    onChange={(v) =>
+                      setSettings((s) => ({ ...s, showOnStartup: v }))
+                    }
+                  />
+                </div>
               </div>
             </section>
 
@@ -896,13 +915,14 @@ function ReminderApp() {
   const [countdown, setCountdown] = useState(20);
   const [totalCountdown, setTotalCountdown] = useState(20);
   const [sessionId, setSessionId] = useState(0);
-  const [started, setStarted] = useState(false);
+  const [phase, setPhase] = useState("ready");
   const doneChimedRef = useRef(false);
+  const activeRestTokenRef = useRef(null);
 
   useEffect(() => {
     document.body.classList.add("reminder-window");
     let mounted = true;
-    let unlisten;
+    const unlisteners = [];
 
     listen("reminder-show", (event) => {
       if (!mounted || !event.payload) return;
@@ -917,7 +937,8 @@ function ReminderApp() {
       };
       setPayload(next);
       doneChimedRef.current = false;
-      setStarted(false);
+      activeRestTokenRef.current = null;
+      setPhase("ready");
 
       if (next.kind === "eye") {
         setCountdown(next.restSeconds);
@@ -934,39 +955,47 @@ function ReminderApp() {
       setSessionId((id) => id + 1);
       if (next.soundEnabled) playChime(next.kind);
     }).then((fn) => {
-      if (mounted) unlisten = fn;
+      if (mounted) unlisteners.push(fn);
+      else fn();
+    });
+
+    listen("rest-tick", (event) => {
+      if (!mounted || !event.payload) return;
+      const tick = event.payload;
+      if (tick.token !== activeRestTokenRef.current) return;
+
+      if (tick.active) {
+        setPhase("running");
+        setCountdown(tick.remaining);
+        setTotalCountdown(tick.total);
+      } else {
+        activeRestTokenRef.current = null;
+        setPhase("done");
+        setCountdown(0);
+      }
+    }).then((fn) => {
+      if (mounted) unlisteners.push(fn);
       else fn();
     });
 
     return () => {
       mounted = false;
-      if (unlisten) unlisten();
+      unlisteners.forEach((fn) => fn());
     };
   }, []);
 
   useEffect(() => {
-    if (payload.kind !== "eye" && payload.kind !== "walk") return;
-    if (!started) return;
-    if (countdown <= 0) {
-      if (!doneChimedRef.current && sessionId > 0 && payload.soundEnabled) {
-        doneChimedRef.current = true;
-        playChime("done");
-      }
-      return;
-    }
-
-    const timer = setInterval(() => {
-      setCountdown((prev) => Math.max(0, prev - 1));
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [payload.kind, payload.soundEnabled, countdown, sessionId, started]);
+    if (phase !== "done" || sessionId === 0) return;
+    if (doneChimedRef.current || !payload.soundEnabled) return;
+    doneChimedRef.current = true;
+    playChime("done");
+  }, [phase, sessionId, payload.soundEnabled]);
 
   const kind = payload.kind || "eye";
   const meta = HABIT_META[kind] || HABIT_META.eye;
   const IconComp = meta.Icon;
   const needsStart = kind === "eye" || kind === "walk";
-  const canStart = needsStart && !started;
+  const canStart = needsStart && phase === "ready";
 
   const visualProgress =
     kind === "water"
@@ -975,26 +1004,35 @@ function ReminderApp() {
 
   const description =
     kind === "eye"
-      ? `点击开始后关闭显示器并计时，望向窗外远方 ${payload.restSeconds} 秒；计时结束不会自动亮屏。`
+      ? `点击开始后关闭显示器并计时，望向窗外远方 ${payload.restSeconds} 秒；计时结束会自动亮屏。`
       : kind === "walk"
         ? `点击开始后关闭显示器并计时，离开座位活动 ${payload.walkDurationMinutes} 分钟；计时结束不会自动亮屏。`
         : `喝一杯温水润润喉咙吧，今天已喝 ${payload.waterCups} / ${payload.waterDailyGoal} 杯。`;
 
   async function startRest() {
     if (!canStart) return;
-    try {
-      await invoke("turn_off_display");
-    } catch {
-      // Display control is optional; start the countdown anyway.
-    }
     doneChimedRef.current = false;
-    setStarted(true);
+    activeRestTokenRef.current = sessionId;
+    setPhase("running");
+    setCountdown(totalCountdown);
+    try {
+      await invoke("start_rest", {
+        kind,
+        seconds: totalCountdown,
+        token: sessionId,
+      });
+    } catch {
+      activeRestTokenRef.current = null;
+      setPhase("ready");
+    }
   }
 
   async function finishReminder() {
-    setStarted(false);
+    activeRestTokenRef.current = null;
+    setPhase("ready");
     setCountdown(0);
     try {
+      if (needsStart) await invoke("stop_rest");
       await invoke("acknowledge_reminder", { kind });
     } catch {
       // Ignore errors; the backend may already have moved on.
@@ -1002,9 +1040,11 @@ function ReminderApp() {
   }
 
   async function snoozeReminder(minutes) {
-    setStarted(false);
+    activeRestTokenRef.current = null;
+    setPhase("ready");
     setCountdown(0);
     try {
+      if (needsStart) await invoke("stop_rest");
       await invoke("snooze_reminder", { minutes, kind });
     } catch {
       // Ignore errors.

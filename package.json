@@ -1,7 +1,7 @@
 {
   "name": "weiqi",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.4",
   "scripts": {
     "bundle": "esbuild src/main.jsx --bundle --format=esm --target=es2022 --jsx=automatic --outfile=src/bundle.js --minify && node scripts/prepare-dist.mjs",
     "dev": "tauri dev",
