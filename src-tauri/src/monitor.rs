@@ -16,6 +16,14 @@ pub fn start_watcher() {
     std::thread::spawn(run_watcher);
 }
 
+#[cfg(not(target_os = "windows"))]
+pub fn turn_off_display() {}
+
+#[cfg(target_os = "windows")]
+pub fn turn_off_display() {
+    unsafe { win::turn_off_display() }
+}
+
 fn emit(event: &str) {
     if let Some(handle) = APP_HANDLE.get() {
         let _ = handle.emit(event, ());
@@ -34,10 +42,10 @@ mod win {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostQuitMessage,
-        RegisterClassW, TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE, HWND_MESSAGE, MSG,
-        PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND,
-        PBT_POWERSETTINGCHANGE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROY,
-        WM_POWERBROADCAST, WNDCLASSW,
+        RegisterClassW, SendMessageW, TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE,
+        HWND_BROADCAST, HWND_MESSAGE, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
+        PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE, SC_MONITORPOWER, WINDOW_EX_STYLE, WINDOW_STYLE,
+        WM_DESTROY, WM_POWERBROADCAST, WM_SYSCOMMAND, WNDCLASSW,
     };
 
     const GUID_CONSOLE_DISPLAY_STATE: GUID =
@@ -83,6 +91,15 @@ mod win {
             }
             _ => DefWindowProcW(hwnd, message, wparam, lparam),
         }
+    }
+
+    pub(super) unsafe fn turn_off_display() {
+        SendMessageW(
+            HWND_BROADCAST,
+            WM_SYSCOMMAND,
+            Some(WPARAM(SC_MONITORPOWER as usize)),
+            Some(LPARAM(2)),
+        );
     }
 
     pub(super) unsafe fn run_watcher() {

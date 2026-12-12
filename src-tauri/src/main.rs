@@ -538,6 +538,11 @@ fn notify_sleep(app: AppHandle, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+fn turn_off_display() {
+    monitor::turn_off_display();
+}
+
+#[tauri::command]
 fn test_reminder(app: AppHandle, state: State<'_, AppState>, kind: Option<ReminderKind>) {
     trigger_immediate_reminder(&app, &state, kind.unwrap_or(ReminderKind::Eye));
 }
@@ -668,6 +673,7 @@ fn main() {
             notify_wake,
             notify_sleep,
             test_reminder,
+            turn_off_display,
             add_water_cup,
             acknowledge_reminder,
             snooze_reminder,

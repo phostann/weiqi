@@ -896,6 +896,7 @@ function ReminderApp() {
   const [countdown, setCountdown] = useState(20);
   const [totalCountdown, setTotalCountdown] = useState(20);
   const [sessionId, setSessionId] = useState(0);
+  const [started, setStarted] = useState(false);
   const doneChimedRef = useRef(false);
 
   useEffect(() => {
@@ -916,6 +917,7 @@ function ReminderApp() {
       };
       setPayload(next);
       doneChimedRef.current = false;
+      setStarted(false);
 
       if (next.kind === "eye") {
         setCountdown(next.restSeconds);
@@ -944,6 +946,7 @@ function ReminderApp() {
 
   useEffect(() => {
     if (payload.kind !== "eye" && payload.kind !== "walk") return;
+    if (!started) return;
     if (countdown <= 0) {
       if (!doneChimedRef.current && sessionId > 0 && payload.soundEnabled) {
         doneChimedRef.current = true;
@@ -957,11 +960,13 @@ function ReminderApp() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [payload.kind, payload.soundEnabled, countdown, sessionId]);
+  }, [payload.kind, payload.soundEnabled, countdown, sessionId, started]);
 
   const kind = payload.kind || "eye";
   const meta = HABIT_META[kind] || HABIT_META.eye;
   const IconComp = meta.Icon;
+  const needsStart = kind === "eye" || kind === "walk";
+  const canStart = needsStart && !started;
 
   const visualProgress =
     kind === "water"
@@ -970,10 +975,41 @@ function ReminderApp() {
 
   const description =
     kind === "eye"
-      ? `望向窗外远方 ${payload.restSeconds} 秒，放松双眼睫状肌。`
+      ? `点击开始后关闭显示器并计时，望向窗外远方 ${payload.restSeconds} 秒；计时结束不会自动亮屏。`
       : kind === "walk"
-        ? `离开屏幕活动 ${payload.walkDurationMinutes} 分钟，伸展肩颈、走动放松一下。`
+        ? `点击开始后关闭显示器并计时，离开座位活动 ${payload.walkDurationMinutes} 分钟；计时结束不会自动亮屏。`
         : `喝一杯温水润润喉咙吧，今天已喝 ${payload.waterCups} / ${payload.waterDailyGoal} 杯。`;
+
+  async function startRest() {
+    if (!canStart) return;
+    try {
+      await invoke("turn_off_display");
+    } catch {
+      // Display control is optional; start the countdown anyway.
+    }
+    doneChimedRef.current = false;
+    setStarted(true);
+  }
+
+  async function finishReminder() {
+    setStarted(false);
+    setCountdown(0);
+    try {
+      await invoke("acknowledge_reminder", { kind });
+    } catch {
+      // Ignore errors; the backend may already have moved on.
+    }
+  }
+
+  async function snoozeReminder(minutes) {
+    setStarted(false);
+    setCountdown(0);
+    try {
+      await invoke("snooze_reminder", { minutes, kind });
+    } catch {
+      // Ignore errors.
+    }
+  }
 
   return (
     <div className="reminder-root">
@@ -1031,20 +1067,31 @@ function ReminderApp() {
         <p className="reminder-desc">{description}</p>
 
         <div className="reminder-actions">
-          <button
-            type="button"
-            className={`reminder-primary-btn ${kind}`}
-            onClick={() => invoke("acknowledge_reminder", { kind })}
-          >
-            <IconCheck size={17} stroke={2.3} />
-            <span>{meta.doneButton}</span>
-          </button>
+          {canStart ? (
+            <button
+              type="button"
+              className={`reminder-primary-btn ${kind}`}
+              onClick={startRest}
+            >
+              <IconPlayerPlay size={17} stroke={2.3} />
+              <span>开始（关闭显示器后计时）</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`reminder-primary-btn ${kind}`}
+              onClick={finishReminder}
+            >
+              <IconCheck size={17} stroke={2.3} />
+              <span>{meta.doneButton}</span>
+            </button>
+          )}
 
           <div className="reminder-snooze-row">
             <button
               type="button"
               className="reminder-snooze-btn"
-              onClick={() => invoke("snooze_reminder", { minutes: 5, kind })}
+              onClick={() => snoozeReminder(5)}
             >
               <IconMoon size={14} stroke={2} />
               <span>稍后 5 分钟</span>
@@ -1052,7 +1099,7 @@ function ReminderApp() {
             <button
               type="button"
               className="reminder-snooze-btn"
-              onClick={() => invoke("snooze_reminder", { minutes: 10, kind })}
+              onClick={() => snoozeReminder(10)}
             >
               <IconClock size={14} stroke={2} />
               <span>稍后 10 分钟</span>
