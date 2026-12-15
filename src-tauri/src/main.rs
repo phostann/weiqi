@@ -451,7 +451,7 @@ fn spawn_timer(app: AppHandle, state: AppState) {
         }
 
         if wake_display {
-            std::thread::spawn(monitor::turn_on_display);
+            monitor::turn_on_display();
         }
 
         if let Some((kind, stats, queued_count)) = to_show {
@@ -636,7 +636,7 @@ fn start_rest(
     };
 
     let _ = app.emit("rest-tick", &tick);
-    std::thread::spawn(monitor::turn_off_display);
+    monitor::turn_off_display();
 }
 
 #[tauri::command]
@@ -648,7 +648,7 @@ fn stop_rest(state: State<'_, AppState>) {
 
     if let Some(rest) = stopped {
         if rest.kind == ReminderKind::Eye {
-            std::thread::spawn(monitor::turn_on_display);
+            monitor::turn_on_display();
         }
     }
 }

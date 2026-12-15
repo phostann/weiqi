@@ -1,8 +1,13 @@
+#[cfg(target_os = "windows")]
+use std::sync::atomic::AtomicIsize;
 use std::sync::OnceLock;
 
 use tauri::{AppHandle, Emitter};
 
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+#[cfg(target_os = "windows")]
+static WATCHER_HWND: AtomicIsize = AtomicIsize::new(0);
 
 pub fn set_app_handle(handle: AppHandle) {
     let _ = APP_HANDLE.set(handle);
@@ -21,7 +26,7 @@ pub fn turn_off_display() {}
 
 #[cfg(target_os = "windows")]
 pub fn turn_off_display() {
-    unsafe { win::turn_off_display() }
+    win::turn_off_display()
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -29,7 +34,7 @@ pub fn turn_on_display() {}
 
 #[cfg(target_os = "windows")]
 pub fn turn_on_display() {
-    unsafe { win::turn_on_display() }
+    win::turn_on_display()
 }
 
 fn emit(event: &str) {
@@ -41,6 +46,7 @@ fn emit(event: &str) {
 #[cfg(target_os = "windows")]
 mod win {
     use super::emit;
+    use std::sync::atomic::Ordering;
     use windows::core::{w, GUID};
     use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -49,11 +55,11 @@ mod win {
         UnregisterPowerSettingNotification,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostQuitMessage,
-        RegisterClassW, SendMessageW, TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE,
-        HWND_BROADCAST, HWND_MESSAGE, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
-        PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE, SC_MONITORPOWER, WINDOW_EX_STYLE, WINDOW_STYLE,
-        WM_DESTROY, WM_POWERBROADCAST, WM_SYSCOMMAND, WNDCLASSW,
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostMessageW,
+        PostQuitMessage, RegisterClassW, TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE, MSG,
+        PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE,
+        SC_MONITORPOWER, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROY, WM_POWERBROADCAST,
+        WM_SYSCOMMAND, WNDCLASSW,
     };
 
     const GUID_CONSOLE_DISPLAY_STATE: GUID =
@@ -101,22 +107,28 @@ mod win {
         }
     }
 
-    pub(super) unsafe fn turn_off_display() {
-        let _ = SendMessageW(
-            HWND_BROADCAST,
-            WM_SYSCOMMAND,
-            Some(WPARAM(SC_MONITORPOWER as usize)),
-            Some(LPARAM(2)),
-        );
+    fn send_monitor_power(lparam: isize) {
+        let raw = super::WATCHER_HWND.load(Ordering::Acquire);
+        if raw == 0 {
+            return;
+        }
+        let hwnd = HWND(raw as *mut core::ffi::c_void);
+        unsafe {
+            let _ = PostMessageW(
+                Some(hwnd),
+                WM_SYSCOMMAND,
+                WPARAM(SC_MONITORPOWER as usize),
+                LPARAM(lparam),
+            );
+        }
     }
 
-    pub(super) unsafe fn turn_on_display() {
-        let _ = SendMessageW(
-            HWND_BROADCAST,
-            WM_SYSCOMMAND,
-            Some(WPARAM(SC_MONITORPOWER as usize)),
-            Some(LPARAM(-1)),
-        );
+    pub(super) fn turn_off_display() {
+        send_monitor_power(2);
+    }
+
+    pub(super) fn turn_on_display() {
+        send_monitor_power(-1);
     }
 
     pub(super) unsafe fn run_watcher() {
@@ -146,7 +158,7 @@ mod win {
             0,
             0,
             0,
-            Some(HWND_MESSAGE),
+            None,
             None,
             Some(HINSTANCE(hinstance.0)),
             None,
@@ -154,6 +166,8 @@ mod win {
             Ok(hwnd) => hwnd,
             Err(_) => return,
         };
+
+        super::WATCHER_HWND.store(hwnd.0 as isize, Ordering::Release);
 
         let recipient = HANDLE(hwnd.0);
         let display_notification = RegisterPowerSettingNotification(

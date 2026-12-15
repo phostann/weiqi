@@ -2,7 +2,7 @@
 
 一个本地优先的桌面健康提醒工具，按节奏提醒你远眺护眼、起身走动和喝水。应用基于 **Tauri 2 + Rust** 构建，前端使用 **React 18 + esbuild**，设置保存在本机，不依赖账号或云端服务。
 
-当前版本：`0.3.4`（与 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 保持一致）
+当前版本：`0.3.5`（与 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 保持一致）
 
 ## 功能
 
@@ -117,6 +117,6 @@ npm run bundle
 
 - 当前入口是 `src/main.jsx`；修改 `src/main.js` 不会影响现有构建产物
 - `src/bundle.js`、`src/bundle.css`、`dist/`、`src-tauri/target/`、`src-tauri/gen/schemas/` 均为生成物，不建议手工修改
-- `package-lock.json` 的根元数据仍为旧名称 `desktop-pet@0.2.2`，与当前 `package.json` 的 `weiqi@0.3.4` 不一致；建议先使用 `npm install`，如要使用 `npm ci` 需先同步锁定文件
+- `package-lock.json` 的根元数据仍为旧名称 `desktop-pet@0.2.2`，与当前 `package.json` 的 `weiqi@0.3.5` 不一致；建议先使用 `npm install`，如要使用 `npm ci` 需先同步锁定文件
 - 息屏/亮屏检测仅支持 Windows；开机自启通过 `@tauri-apps/plugin-autostart` 实现
 - 当前 Tauri 安全配置中未启用自定义 CSP（`"csp": null`）
