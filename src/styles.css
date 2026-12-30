@@ -1052,6 +1052,36 @@ input {
   background: var(--water-color);
 }
 
+.reminder-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--ease-out);
+}
+
+.reminder-close-btn:active {
+  transform: scale(0.94);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .reminder-close-btn:hover {
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+  }
+}
+
 .reminder-top-row {
   position: relative;
   z-index: 1;

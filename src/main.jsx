@@ -17,6 +17,7 @@ import {
   IconSettings,
   IconVolume,
   IconWalk,
+  IconX,
 } from "@tabler/icons-react";
 
 import { invoke } from "@tauri-apps/api/core";
@@ -1055,6 +1056,16 @@ function ReminderApp() {
     <div className="reminder-root">
       <div key={sessionId} className="reminder-card">
         <div className={`reminder-glow ${kind}`} />
+
+        <button
+          type="button"
+          className="reminder-close-btn"
+          aria-label="关闭提醒"
+          title="本次动作已提前完成，关闭并进入下一轮计时"
+          onClick={finishReminder}
+        >
+          <IconX size={16} stroke={2.2} />
+        </button>
 
         <div className="reminder-top-row">
           <span className={`reminder-badge ${kind}`}>

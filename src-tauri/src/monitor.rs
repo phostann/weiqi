@@ -1,10 +1,38 @@
 #[cfg(target_os = "windows")]
 use std::sync::atomic::AtomicIsize;
 use std::sync::OnceLock;
+#[cfg(target_os = "windows")]
+use std::sync::Mutex;
+#[cfg(target_os = "windows")]
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+// 应用自身为休息计时关屏/亮屏时，Windows 同样会推送控制台显示状态变更。
+// 这段时间内的事件不是用户操作，需要忽略，避免误触发“亮屏后重新计时”。
+#[cfg(target_os = "windows")]
+const SELF_DISPLAY_EVENT_WINDOW: Duration = Duration::from_secs(3);
+#[cfg(target_os = "windows")]
+static SELF_DISPLAY_OFF_AT: Mutex<Option<Instant>> = Mutex::new(None);
+#[cfg(target_os = "windows")]
+static SELF_DISPLAY_ON_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[cfg(target_os = "windows")]
+fn mark_self_display_event(at: &'static Mutex<Option<Instant>>) {
+    if let Ok(mut guard) = at.lock() {
+        *guard = Some(Instant::now());
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn is_self_display_event(at: &'static Mutex<Option<Instant>>) -> bool {
+    at.lock()
+        .ok()
+        .and_then(|guard| *guard)
+        .is_some_and(|when| when.elapsed() <= SELF_DISPLAY_EVENT_WINDOW)
+}
 
 #[cfg(target_os = "windows")]
 static WATCHER_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -26,6 +54,7 @@ pub fn turn_off_display() {}
 
 #[cfg(target_os = "windows")]
 pub fn turn_off_display() {
+    mark_self_display_event(&SELF_DISPLAY_OFF_AT);
     win::turn_off_display()
 }
 
@@ -34,6 +63,7 @@ pub fn turn_on_display() {}
 
 #[cfg(target_os = "windows")]
 pub fn turn_on_display() {
+    mark_self_display_event(&SELF_DISPLAY_ON_AT);
     win::turn_on_display()
 }
 
@@ -81,16 +111,36 @@ mod win {
         match message {
             WM_POWERBROADCAST => {
                 match wparam.0 as u32 {
-                    PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC => emit("screen-wake"),
-                    PBT_APMSUSPEND => emit("screen-sleep"),
+                    PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC => {
+                        if !super::is_self_display_event(&super::SELF_DISPLAY_ON_AT) {
+                            emit("screen-wake");
+                        }
+                    }
+                    PBT_APMSUSPEND => {
+                        if !super::is_self_display_event(&super::SELF_DISPLAY_OFF_AT) {
+                            emit("screen-sleep");
+                        }
+                    }
                     PBT_POWERSETTINGCHANGE => {
                         let setting = &*(lparam.0 as *const PowerBroadcastSetting);
                         if setting.power_setting == GUID_CONSOLE_DISPLAY_STATE
                             && setting.data_length > 0
                         {
                             match setting.data[0] {
-                                1 => emit("screen-wake"),
-                                0 | 2 => emit("screen-sleep"),
+                                1 => {
+                                    if !super::is_self_display_event(
+                                        &super::SELF_DISPLAY_ON_AT,
+                                    ) {
+                                        emit("screen-wake");
+                                    }
+                                }
+                                0 | 2 => {
+                                    if !super::is_self_display_event(
+                                        &super::SELF_DISPLAY_OFF_AT,
+                                    ) {
+                                        emit("screen-sleep");
+                                    }
+                                }
                                 _ => {}
                             }
                         }

@@ -691,6 +691,12 @@ fn acknowledge_reminder(app: AppHandle, state: State<'_, AppState>, kind: Option
         }
 
         runtime.reset_one(target, &settings);
+        // 起身走动意味着已离开屏幕、眼睛也得到休息：走动完成时一并重置远眺计时，
+        // 并丢弃走动期间排队的远眺提醒。喝水保持独立，不受联动影响。
+        if target == ReminderKind::Walk {
+            runtime.reset_one(ReminderKind::Eye, &settings);
+            runtime.pending_queue.retain(|&queued| queued != ReminderKind::Eye);
+        }
         runtime.global_enabled = true;
         runtime.screen_paused = false;
 
@@ -818,6 +824,8 @@ fn main() {
                 MenuItem::with_id(app, "remind-walk", "立即走动提醒", true, None::<&str>)?;
             let remind_water =
                 MenuItem::with_id(app, "remind-water", "立即喝水提醒", true, None::<&str>)?;
+            let reset_timers_item =
+                MenuItem::with_id(app, "reset-timers", "重置全部计时", true, None::<&str>)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
 
@@ -829,6 +837,7 @@ fn main() {
                     &remind_eye,
                     &remind_walk,
                     &remind_water,
+                    &reset_timers_item,
                     &sep2,
                     &quit_item,
                 ],
@@ -855,6 +864,9 @@ fn main() {
                         }
                         "remind-water" => {
                             trigger_immediate_reminder(app, &state, ReminderKind::Water);
+                        }
+                        "reset-timers" => {
+                            reset_all_timers(app.clone(), app.state::<AppState>());
                         }
                         "quit" => app.exit(0),
                         _ => {}
